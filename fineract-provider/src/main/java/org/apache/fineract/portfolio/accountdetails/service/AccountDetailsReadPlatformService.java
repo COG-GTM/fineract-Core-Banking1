@@ -20,6 +20,7 @@ package org.apache.fineract.portfolio.accountdetails.service;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import org.apache.fineract.portfolio.accountdetails.data.AccountSummaryCollectionData;
 import org.apache.fineract.portfolio.accountdetails.data.LoanAccountSummaryData;
 
@@ -32,6 +33,10 @@ public interface AccountDetailsReadPlatformService {
     Collection<LoanAccountSummaryData> retrieveClientLoanAccountsByLoanOfficerId(Long clientId, Long loanOfficerId);
 
     Collection<LoanAccountSummaryData> retrieveGroupLoanAccountsByLoanOfficerId(Long groupId, Long loanOfficerId);
+
+    Map<Long, List<LoanAccountSummaryData>> retrieveClientLoanAccountsByLoanOfficerId(List<Long> clientIds, Long loanOfficerId);
+
+    Map<Long, List<LoanAccountSummaryData>> retrieveGroupLoanAccountsByLoanOfficerId(List<Long> groupIds, Long loanOfficerId);
 
     Collection<LoanAccountSummaryData> retrieveClientActiveLoanAccountSummary(Long clientId);
 
