@@ -20,8 +20,9 @@ package org.apache.fineract.portfolio.loanaccount.service;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -54,23 +55,22 @@ public class BulkLoansReadPlatformServiceImpl implements BulkLoansReadPlatformSe
         final List<StaffAccountSummaryCollectionData.LoanAccountSummary> clientSummaryList = this.jdbcTemplate.query(clientSql, // NOSONAR
                 staffClientMapper, loanOfficerId, ClientStatus.ACTIVE.getValue());
 
+        final Map<Long, List<LoanAccountSummaryData>> clientLoanAccounts = this.accountDetailsReadPlatformService
+                .retrieveClientLoanAccountsByLoanOfficerId(
+                        clientSummaryList.stream().map(StaffAccountSummaryCollectionData.LoanAccountSummary::getId).toList(),
+                        loanOfficerId);
         for (final StaffAccountSummaryCollectionData.LoanAccountSummary clientSummary : clientSummaryList) {
-
-            final Collection<LoanAccountSummaryData> clientLoanAccounts = this.accountDetailsReadPlatformService
-                    .retrieveClientLoanAccountsByLoanOfficerId(clientSummary.getId(), loanOfficerId);
-
-            clientSummary.setLoans(clientLoanAccounts);
+            clientSummary.setLoans(clientLoanAccounts.getOrDefault(clientSummary.getId(), new ArrayList<>()));
         }
 
         final List<StaffAccountSummaryCollectionData.LoanAccountSummary> groupSummaryList = this.jdbcTemplate.query(groupSql, // NOSONAR
                 staffGroupMapper, loanOfficerId, GroupingTypeStatus.ACTIVE.getValue());
 
+        final Map<Long, List<LoanAccountSummaryData>> groupLoanAccounts = this.accountDetailsReadPlatformService
+                .retrieveGroupLoanAccountsByLoanOfficerId(
+                        groupSummaryList.stream().map(StaffAccountSummaryCollectionData.LoanAccountSummary::getId).toList(), loanOfficerId);
         for (final StaffAccountSummaryCollectionData.LoanAccountSummary groupSummary : groupSummaryList) {
-
-            final Collection<LoanAccountSummaryData> groupLoanAccounts = this.accountDetailsReadPlatformService
-                    .retrieveGroupLoanAccountsByLoanOfficerId(groupSummary.getId(), loanOfficerId);
-
-            groupSummary.setLoans(groupLoanAccounts);
+            groupSummary.setLoans(groupLoanAccounts.getOrDefault(groupSummary.getId(), new ArrayList<>()));
         }
 
         return new StaffAccountSummaryCollectionData(clientSummaryList, groupSummaryList);

@@ -18,15 +18,24 @@
  */
 package org.apache.fineract.portfolio.accountdetails.service;
 
+import com.google.common.collect.Lists;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.portfolio.accountdetails.data.AccountSummaryCollectionData;
@@ -34,7 +43,9 @@ import org.apache.fineract.portfolio.accountdetails.data.GuarantorAccountSummary
 import org.apache.fineract.portfolio.accountdetails.data.LoanAccountSummaryData;
 import org.apache.fineract.portfolio.accountdetails.data.SavingsAccountSummaryData;
 import org.apache.fineract.portfolio.accountdetails.data.ShareAccountSummaryData;
+import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
+import org.apache.fineract.portfolio.group.exception.GroupNotFoundException;
 import org.apache.fineract.portfolio.group.service.GroupReadPlatformService;
 import org.apache.fineract.portfolio.loanaccount.data.LoanApplicationTimelineData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanStatusEnumData;
@@ -58,6 +69,7 @@ public class AccountDetailsReadPlatformServiceJpaRepositoryImpl implements Accou
     private final ClientReadPlatformService clientReadPlatformService;
     private final GroupReadPlatformService groupReadPlatformService;
     private final ColumnValidator columnValidator;
+    private final PlatformSecurityContext context;
 
     @Override
     public AccountSummaryCollectionData retrieveClientAccountDetails(final Long clientId) {
@@ -153,6 +165,80 @@ public class AccountDetailsReadPlatformServiceJpaRepositoryImpl implements Accou
         this.groupReadPlatformService.retrieveOne(groupId);
         final String loanWhereClause = " where l.group_id = ? and l.client_id is null and l.loan_officer_id = ?";
         return retrieveLoanAccountDetails(loanWhereClause, new Object[] { groupId, loanOfficerId });
+    }
+
+    @Override
+    public Map<Long, List<LoanAccountSummaryData>> retrieveClientLoanAccountsByLoanOfficerId(final List<Long> clientIds,
+            final Long loanOfficerId) {
+        if (clientIds.isEmpty()) {
+            return Map.of();
+        }
+        // Same office-hierarchy check as ClientReadPlatformService.retrieveOne, failing on the first client in list
+        // order, but in one query instead of one client load per id
+        final String hierarchySearchString = this.context.officeHierarchy() + "%";
+        final Set<Long> visibleClientIds = new HashSet<>();
+        for (final List<Long> ids : Lists.partition(clientIds, DatabaseSpecificSQLGenerator.IN_CLAUSE_MAX_PARAMS)) {
+            final String sql = "select c.id from m_client c join m_office o on o.id = c.office_id"
+                    + " left join m_office t on t.id = c.transfer_to_office_id where c.id in ("
+                    + String.join(",", Collections.nCopies(ids.size(), "?")) + ") and (o.hierarchy like ? or t.hierarchy like ?)";
+            final List<Object> params = new ArrayList<>(ids);
+            params.add(hierarchySearchString);
+            params.add(hierarchySearchString);
+            visibleClientIds.addAll(this.jdbcTemplate.queryForList(sql, Long.class, params.toArray())); // NOSONAR
+        }
+        for (final Long clientId : clientIds) {
+            if (!visibleClientIds.contains(clientId)) {
+                throw new ClientNotFoundException(clientId.toString(), "client.id");
+            }
+        }
+        return retrieveLoanAccountDetailsByOwner("l.client_id", " and l.loan_officer_id = ?", clientIds, loanOfficerId);
+    }
+
+    @Override
+    public Map<Long, List<LoanAccountSummaryData>> retrieveGroupLoanAccountsByLoanOfficerId(final List<Long> groupIds,
+            final Long loanOfficerId) {
+        if (groupIds.isEmpty()) {
+            return Map.of();
+        }
+        // Same office-hierarchy check as GroupReadPlatformService.retrieveOne, failing on the first group in list order
+        final String hierarchySearchString = this.context.officeHierarchy() + "%";
+        final Set<Long> visibleGroupIds = new HashSet<>();
+        for (final List<Long> ids : Lists.partition(groupIds, DatabaseSpecificSQLGenerator.IN_CLAUSE_MAX_PARAMS)) {
+            final String sql = "select g.id from m_group g join m_office o on o.id = g.office_id where g.id in ("
+                    + String.join(",", Collections.nCopies(ids.size(), "?")) + ") and o.hierarchy like ?";
+            final List<Object> params = new ArrayList<>(ids);
+            params.add(hierarchySearchString);
+            visibleGroupIds.addAll(this.jdbcTemplate.queryForList(sql, Long.class, params.toArray())); // NOSONAR
+        }
+        for (final Long groupId : groupIds) {
+            if (!visibleGroupIds.contains(groupId)) {
+                throw new GroupNotFoundException(groupId);
+            }
+        }
+        return retrieveLoanAccountDetailsByOwner("l.group_id", " and l.client_id is null and l.loan_officer_id = ?", groupIds,
+                loanOfficerId);
+    }
+
+    /**
+     * Loads the loans of many owners at once. Like the per-owner query, the statement has no order by: each owner's
+     * loans keep the order the database returns them in.
+     */
+    private Map<Long, List<LoanAccountSummaryData>> retrieveLoanAccountDetailsByOwner(final String ownerColumn,
+            final String extraWhereClause, final List<Long> ownerIds, final Long loanOfficerId) {
+        final LoanAccountSummaryDataMapper rm = new LoanAccountSummaryDataMapper();
+        final Map<Long, List<LoanAccountSummaryData>> loansByOwner = new LinkedHashMap<>();
+        for (final List<Long> ids : Lists.partition(ownerIds, DatabaseSpecificSQLGenerator.IN_CLAUSE_MAX_PARAMS)) {
+            final String loanWhereClause = " where " + ownerColumn + " in (" + String.join(",", Collections.nCopies(ids.size(), "?")) + ")"
+                    + extraWhereClause;
+            this.columnValidator.validateSqlInjection(rm.loanAccountSummarySchema(), loanWhereClause);
+            final String sql = "select " + ownerColumn + " as ownerId, " + rm.loanAccountSummarySchema() + loanWhereClause;
+            final List<Object> params = new ArrayList<>(ids);
+            params.add(loanOfficerId);
+            this.jdbcTemplate.query(sql, rs -> { // NOSONAR
+                loansByOwner.computeIfAbsent(rs.getLong("ownerId"), k -> new ArrayList<>()).add(rm.mapRow(rs, 0));
+            }, params.toArray());
+        }
+        return loansByOwner;
     }
 
     @Override
