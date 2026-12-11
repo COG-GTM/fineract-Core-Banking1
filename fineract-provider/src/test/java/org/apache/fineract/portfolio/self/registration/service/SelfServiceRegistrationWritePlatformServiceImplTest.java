@@ -29,10 +29,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
+import org.apache.fineract.infrastructure.campaigns.sms.data.SmsProviderData;
 import org.apache.fineract.infrastructure.campaigns.sms.service.SmsCampaignDropdownReadPlatformService;
 import org.apache.fineract.infrastructure.core.domain.EmailDetail;
+import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.GmailBackedPlatformEmailService;
+import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.sms.domain.SmsMessageRepository;
 import org.apache.fineract.infrastructure.sms.scheduler.SmsMessageScheduledJobService;
 import org.apache.fineract.portfolio.client.domain.Client;
@@ -41,11 +50,14 @@ import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.self.registration.domain.SelfServiceRegistration;
 import org.apache.fineract.portfolio.self.registration.domain.SelfServiceRegistrationRepository;
 import org.apache.fineract.portfolio.self.registration.exception.SelfServiceRegistrationNotFoundException;
+import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.fineract.useradministration.domain.PasswordValidationPolicy;
 import org.apache.fineract.useradministration.domain.PasswordValidationPolicyRepository;
+import org.apache.fineract.useradministration.domain.Role;
 import org.apache.fineract.useradministration.domain.RoleRepository;
 import org.apache.fineract.useradministration.domain.UserDomainService;
 import org.apache.fineract.useradministration.service.AppUserReadPlatformService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -92,6 +104,11 @@ class SelfServiceRegistrationWritePlatformServiceImplTest {
                 selfServiceRegistrationReadPlatformService, clientRepository, passwordValidationPolicyRepository, userDomainService,
                 gmailBackedPlatformEmailService, smsMessageRepository, smsMessageScheduledJobService,
                 smsCampaignDropdownReadPlatformService, appUserReadPlatformService, roleRepository);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ThreadLocalContextUtil.reset();
     }
 
     private void givenRegistrationForExistingClient() {
@@ -181,5 +198,41 @@ class SelfServiceRegistrationWritePlatformServiceImplTest {
                 () -> service.createUser("{\"requestId\":1,\"authenticationToken\":\"1234\"}"));
 
         verifyNoInteractions(userDomainService);
+    }
+
+    @Test
+    void createRegistrationRequestSendsSmsToStoredMobileNumber() {
+        givenRegistrationForExistingClient();
+        ThreadLocalContextUtil
+                .setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.now(ZoneId.systemDefault()))));
+        when(client.mobileNo()).thenReturn("5555550199");
+        when(smsCampaignDropdownReadPlatformService.retrieveSmsProviders())
+                .thenReturn(List.of(new SmsProviderData(1L, null, null, null, null, null)));
+
+        SelfServiceRegistration registration = service.createRegistrationRequest("{\"accountNumber\":\"" + ACCOUNT_NUMBER
+                + "\",\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"username\":\"jdoe\",\"password\":\"Password123!\","
+                + "\"authenticationMode\":\"mobile\",\"email\":\"attacker@example.com\",\"mobileNumber\":\"5555550100\"}");
+
+        assertEquals("5555550199", registration.getMobileNumber());
+        verify(smsMessageRepository).save(any());
+        verifyNoInteractions(gmailBackedPlatformEmailService);
+    }
+
+    @Test
+    void createUserCreatesSelfServiceUserForPendingRequestWithStoredEmail() {
+        ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Africa/Kampala", null));
+        SelfServiceRegistration registration = SelfServiceRegistration.instance(client, ACCOUNT_NUMBER, "Jane", "Doe", null, STORED_EMAIL,
+                "1234", "jdoe", "Password123!");
+        when(selfServiceRegistrationRepository.getRequestByIdAndAuthenticationToken(1L, "1234")).thenReturn(registration);
+        when(client.emailAddress()).thenReturn(STORED_EMAIL);
+        when(client.getId()).thenReturn(1L);
+        when(client.getFirstname()).thenReturn("Jane");
+        when(client.getLastname()).thenReturn("Doe");
+        when(roleRepository.getRoleByName(anyString())).thenReturn(mock(Role.class));
+
+        AppUser appUser = service.createUser("{\"requestId\":1,\"authenticationToken\":\"1234\"}");
+
+        assertEquals(STORED_EMAIL, appUser.getEmail());
+        verify(userDomainService).create(appUser, true);
     }
 }
