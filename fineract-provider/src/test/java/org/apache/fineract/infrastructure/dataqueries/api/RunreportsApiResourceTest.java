@@ -95,9 +95,15 @@ class RunreportsApiResourceTest {
     }
 
     @Test
+    void selfServiceUsersCanRunSpecialParameterListings() {
+        when(readReportingService.isSpecialParameter("FullReportList")).thenReturn(true);
+
+        assertEquals(200, resource.runReport("FullReportList", parameterLookup(), true).getStatus());
+    }
+
+    @Test
     void selfServiceParameterLookupIsDeniedWhenNotAttachedToASelfServiceReport() {
         when(user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", "REPORTING_SUPER_USER")).thenReturn(false);
-        when(readReportingService.isSpecialParameter(anyString())).thenReturn(true);
         when(readReportingService.retrieveReportNamesUsingParameter(PARAMETER, false)).thenReturn(List.of("Active Loans - Details"));
         when(user.hasNotPermissionForReport("Active Loans - Details")).thenReturn(false);
         when(readReportingService.retrieveReportNamesUsingParameter(PARAMETER, true)).thenReturn(List.of());

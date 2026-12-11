@@ -162,11 +162,11 @@ public class RunreportsApiResource {
         }
 
         // A parameter (dropdown listbox) lookup runs the parameter's stored SQL, so it requires permission to run a
-        // report that uses the parameter. Staff may also run the 'special' report/parameter listings, which filter
-        // their rows by the current user's report permissions.
+        // report that uses the parameter. The 'special' report/parameter listings only return report metadata
+        // filtered by the current user's report permissions and self-service mode, so anyone may run them.
         final boolean selfService = isSelfServiceUserReport || currentUser.isSelfServiceUser();
-        if (!selfService && (readExtraDataAndReportingService.isSpecialParameter(reportName)
-                || !currentUser.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", "REPORTING_SUPER_USER"))) {
+        if (readExtraDataAndReportingService.isSpecialParameter(reportName)
+                || (!selfService && !currentUser.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", "REPORTING_SUPER_USER"))) {
             return;
         }
         for (final String linkedReportName : readExtraDataAndReportingService.retrieveReportNamesUsingParameter(reportName, selfService)) {
