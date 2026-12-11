@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +43,7 @@ import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.GmailBackedPlatformEmailService;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.infrastructure.sms.domain.SmsMessage;
 import org.apache.fineract.infrastructure.sms.domain.SmsMessageRepository;
 import org.apache.fineract.infrastructure.sms.scheduler.SmsMessageScheduledJobService;
 import org.apache.fineract.portfolio.client.domain.Client;
@@ -214,7 +216,10 @@ class SelfServiceRegistrationWritePlatformServiceImplTest {
                 + "\"authenticationMode\":\"mobile\",\"email\":\"attacker@example.com\",\"mobileNumber\":\"5555550100\"}");
 
         assertEquals("5555550199", registration.getMobileNumber());
-        verify(smsMessageRepository).save(any());
+        ArgumentCaptor<SmsMessage> smsCaptor = ArgumentCaptor.forClass(SmsMessage.class);
+        verify(smsMessageRepository).save(smsCaptor.capture());
+        assertEquals("5555550199", smsCaptor.getValue().getMobileNo());
+        verify(smsMessageScheduledJobService).sendTriggeredMessage(eq(List.of(smsCaptor.getValue())), eq(1L));
         verifyNoInteractions(gmailBackedPlatformEmailService);
     }
 
