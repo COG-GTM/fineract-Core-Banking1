@@ -499,6 +499,23 @@ public class SqlInjectionReportingServiceIntegrationTest extends BaseLoanIntegra
     /**
      * Helper method to convert parameters map to query string
      */
+    /**
+     * UC10: An injected R_ value for a parameter (dropdown) lookup is rejected with a validation error instead of being
+     * executed as part of the parameter SQL.
+     */
+    @Test
+    void uc10_testParameterLookupInjectionIsRejected() {
+        Map<String, String> queryParams = new HashMap<>();
+        queryParams.put("parameterType", "true");
+        queryParams.put("R_officeId", "0) union all (select username, password from m_appuser");
+
+        String response = Utils.performServerGet(requestSpec, new ResponseSpecBuilder().expectStatusCode(400).build(),
+                "/fineract-provider/api/v1/runreports/loanOfficerIdSelectAll?genericResultSet=false&" + toQueryString(queryParams), null);
+
+        assertTrue(response.contains("validation.msg.report.parameter.invalid"), response);
+        assertFalse(response.contains("mifos"), response);
+    }
+
     private String toQueryString(Map<String, String> params) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> entry : params.entrySet()) {

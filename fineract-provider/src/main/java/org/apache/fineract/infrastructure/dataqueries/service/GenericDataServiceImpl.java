@@ -67,9 +67,10 @@ public class GenericDataServiceImpl implements GenericDataService {
     private final DatabaseTypeResolver databaseTypeResolver;
 
     @Override
-    public GenericResultsetData fillGenericResultSet(final String sql) {
+    public GenericResultsetData fillGenericResultSet(final String sql, final Object... args) {
         try {
-            final SqlRowSet rs = this.jdbcTemplate.queryForRowSet(sql); // NOSONAR
+            final SqlRowSet rs = args.length == 0 ? this.jdbcTemplate.queryForRowSet(sql) // NOSONAR
+                    : this.jdbcTemplate.queryForRowSet(sql, args); // NOSONAR
 
             final List<ResultsetColumnHeaderData> columnHeaders = new ArrayList<>();
 

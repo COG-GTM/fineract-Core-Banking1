@@ -32,6 +32,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,6 +45,7 @@ import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseTypeResolver;
 import org.apache.fineract.infrastructure.core.service.database.JdbcJavaType;
 import org.apache.fineract.infrastructure.dataqueries.data.GenericResultsetData;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportData;
@@ -77,6 +79,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
     private final SqlInjectionPreventerService sqlInjectionPreventerService;
     private final DatabaseSpecificSQLGenerator sqlGenerator;
     private final FineractProperties fineractProperties;
+    private final DatabaseTypeResolver databaseTypeResolver;
 
     @Override
     public StreamingOutput retrieveReportCSV(final String name, final String type, final Map<String, String> queryParams,
@@ -116,9 +119,9 @@ public class ReadReportingServiceImpl implements ReadReportingService {
                     LogParameterEscapeUtil.escapeLogParameter(type));
         }
 
-        final String sql = getSQLtoRun(name, type, queryParams, isSelfServiceUserReport);
+        final ReportSqlParameterBinder.BoundSql sql = getSQLtoRun(name, type, queryParams, isSelfServiceUserReport);
 
-        final GenericResultsetData result = this.genericDataService.fillGenericResultSet(sql);
+        final GenericResultsetData result = this.genericDataService.fillGenericResultSet(sql.sql(), sql.args());
 
         final long elapsed = System.currentTimeMillis() - startTime;
         if (log.isDebugEnabled()) {
@@ -128,15 +131,13 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         return result;
     }
 
-    private String getSQLtoRun(final String name, final String type, final Map<String, String> queryParams,
+    private ReportSqlParameterBinder.BoundSql getSQLtoRun(final String name, final String type, final Map<String, String> queryParams,
             final boolean isSelfServiceUserReport) {
 
         String sql = getSql(name, type);
 
-        for (Map.Entry<String, String> entry : queryParams.entrySet()) {
-            sql = this.genericDataService.replace(sql, entry.getKey(), entry.getValue());
-        }
-
+        // Server-controlled values are substituted into the stored SQL first, so request parameters can neither
+        // override them nor be re-processed by these replacements.
         final AppUser currentUser = this.context.authenticatedUser();
         // Allows sql query to restrict data by office hierarchy if required
         sql = this.genericDataService.replace(sql, "${currentUserHierarchy}", currentUser.getOffice().getHierarchy());
@@ -149,9 +150,14 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         sql = StringUtils.replaceIgnoreCase(sql, "NOW()", sqlGenerator.currentTenantDateTime());
         sql = StringUtils.replaceIgnoreCase(sql, "curdate()", sqlGenerator.currentBusinessDate());
         sql = StringUtils.replaceIgnoreCase(sql, "CURRENT_DATE", sqlGenerator.currentBusinessDate());
-        sql = this.genericDataService.wrapSQL(sql);
 
-        return sql;
+        // Request parameters arrive keyed as ${name}; they are bound as JDBC parameters, never pasted into the SQL
+        final Map<String, String> values = new HashMap<>();
+        for (Map.Entry<String, String> entry : queryParams.entrySet()) {
+            values.put(StringUtils.removeEnd(StringUtils.removeStart(entry.getKey(), "${"), "}"), entry.getValue());
+        }
+        final ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind(sql, values, databaseTypeResolver.isPostgreSQL());
+        return new ReportSqlParameterBinder.BoundSql(this.genericDataService.wrapSQL(bound.sql()), bound.args());
     }
 
     private String getSql(final String name, final String type) {
@@ -395,6 +401,23 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         return parameters;
     }
 
+    @Override
+    public boolean isSpecialParameter(final String parameterName) {
+        final Integer count = this.jdbcTemplate.queryForObject(
+                "select count(*) from stretchy_parameter where parameter_name = ? and special = 'Y'", Integer.class, parameterName);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public List<String> retrieveReportNamesUsingParameter(final String parameterName, final boolean selfServiceReportsOnly) {
+        final String sql = "select r.report_name from stretchy_report r join stretchy_report_parameter rp on rp.report_id = r.id"
+                + " join stretchy_parameter p on p.id = rp.parameter_id where p.parameter_name = ?";
+        if (selfServiceReportsOnly) {
+            return this.jdbcTemplate.queryForList(sql + " and r.self_service_user_report = ?", String.class, parameterName, true);
+        }
+        return this.jdbcTemplate.queryForList(sql, String.class, parameterName);
+    }
+
     private static final class ReportParameterJoinMapper implements RowMapper<ReportParameterJoinData> {
 
         public String schema(final Long reportId) {
@@ -477,25 +500,15 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         final long startTime = System.currentTimeMillis();
         log.debug("STARTING REPORT: {}   Type: {}", name, type);
 
-        final String sql = sqlToRunForSmsEmailCampaign(name, type, queryParams);
+        final ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind(getSql(name, type), queryParams,
+                databaseTypeResolver.isPostgreSQL());
 
-        final GenericResultsetData result = this.genericDataService.fillGenericResultSet(sql);
+        final GenericResultsetData result = this.genericDataService.fillGenericResultSet(this.genericDataService.wrapSQL(bound.sql()),
+                bound.args());
 
         final long elapsed = System.currentTimeMillis() - startTime;
         log.debug("FINISHING Report/Request Name: {} - {}     Elapsed Time: {}", name, type, elapsed);
         return result;
-    }
-
-    private String sqlToRunForSmsEmailCampaign(final String name, final String type, final Map<String, String> queryParams) {
-        String sql = getSql(name, type);
-
-        for (Map.Entry<String, String> entry : queryParams.entrySet()) {
-            sql = this.genericDataService.replace(sql, "${" + entry.getKey() + "}", entry.getValue());
-        }
-
-        sql = this.genericDataService.wrapSQL(sql);
-
-        return sql;
     }
 
     @Override
