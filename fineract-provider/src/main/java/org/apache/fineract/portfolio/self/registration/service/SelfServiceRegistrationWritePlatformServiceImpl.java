@@ -140,8 +140,17 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
 
         throwExceptionIfValidationError(dataValidationErrors, accountNumber, firstName, lastName, mobileNumber, isEmailAuthenticationMode);
 
-        String authenticationToken = randomAuthorizationTokenGeneration();
         Client client = this.clientRepository.getClientByAccountNumber(accountNumber);
+        if (isEmailAuthenticationMode) {
+            if (client.emailAddress() == null || !client.emailAddress().equalsIgnoreCase(email.trim())) {
+                throw new ClientNotFoundException();
+            }
+            email = client.emailAddress();
+        } else {
+            mobileNumber = client.mobileNo();
+        }
+
+        String authenticationToken = randomAuthorizationTokenGeneration();
         SelfServiceRegistration selfServiceRegistration = SelfServiceRegistration.instance(client, accountNumber, firstName, lastName,
                 mobileNumber, email, authenticationToken, username, password);
         this.selfServiceRegistrationRepository.saveAndFlush(selfServiceRegistration);
@@ -249,6 +258,13 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
             }
             username = selfServiceRegistration.getUsername();
             Client client = selfServiceRegistration.getClient();
+            boolean isEmailAuthenticationMode = selfServiceRegistration.getMobileNumber() == null;
+            String storedContact = isEmailAuthenticationMode ? client.emailAddress() : client.mobileNo();
+            String requestedContact = isEmailAuthenticationMode ? selfServiceRegistration.getEmail()
+                    : selfServiceRegistration.getMobileNumber();
+            if (storedContact == null || !storedContact.equalsIgnoreCase(requestedContact)) {
+                throw new SelfServiceRegistrationNotFoundException(id, authenticationToken);
+            }
             final boolean passwordNeverExpire = true;
             final boolean isSelfServiceUser = true;
             final Collection<SimpleGrantedAuthority> authorities = new ArrayList<>();
