@@ -21,6 +21,7 @@ package org.apache.fineract.infrastructure.dataqueries.service;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayOutputStream;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.fineract.infrastructure.dataqueries.data.GenericResultsetData;
@@ -37,6 +38,10 @@ public interface ReadReportingService {
     String getReportType(String reportName, boolean isSelfServiceUserReport, boolean isParameterType);
 
     Collection<ReportParameterData> getAllowedParameters();
+
+    boolean isSpecialParameter(String parameterName);
+
+    List<String> retrieveReportNamesUsingParameter(String parameterName, boolean selfServiceReportsOnly);
 
     // TODO Move the following x3 methods into the (new; FINERACT-1173) DatatableReportingProcessService?
 

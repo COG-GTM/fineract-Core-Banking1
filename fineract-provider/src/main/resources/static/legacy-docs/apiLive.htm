@@ -38419,6 +38419,12 @@ Request Body:
 						<dd>Determines whether the request looks in the list of
 							reports or the list of parameters for its data. Doesn't apply to
 							Pentaho reports.</dd>
+						<dd>A parameter lookup requires permission to run a report that
+							uses the parameter (READ_&lt;report name&gt;, ALL_FUNCTIONS,
+							ALL_FUNCTIONS_READ or REPORTING_SUPER_USER); self-service users can
+							only look up parameters of self-service reports. The special listings
+							FullReportList, FullParameterList and reportCategoryList need no extra
+							permission. Otherwise the response is 403.</dd>
 						<dt>exportCSV</dt>
 						<dd>
 							optional, <span>The only valid value is 'true'. If any
@@ -52763,6 +52769,12 @@ GET https://DomainName/api/v1/self/loanproducts/{productId}?clientId={clientId}
 						<dd>Determines whether the request looks in the list of
 							reports or the list of parameters for its data. Doesn't apply to
 							Pentaho reports.</dd>
+						<dd>A parameter lookup requires permission to run a report that
+							uses the parameter (READ_&lt;report name&gt;, ALL_FUNCTIONS,
+							ALL_FUNCTIONS_READ or REPORTING_SUPER_USER); self-service users can
+							only look up parameters of self-service reports. The special listings
+							FullReportList, FullParameterList and reportCategoryList need no extra
+							permission. Otherwise the response is 403.</dd>
 						<dt>exportCSV</dt>
 						<dd>
 							optional, <span>The only valid value is 'true'. If any

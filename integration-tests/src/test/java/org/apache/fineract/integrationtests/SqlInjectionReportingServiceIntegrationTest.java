@@ -499,6 +499,28 @@ public class SqlInjectionReportingServiceIntegrationTest extends BaseLoanIntegra
     /**
      * Helper method to convert parameters map to query string
      */
+    /**
+     * UC10: An injected R_ value for a parameter (dropdown) lookup is never executed as part of the parameter SQL. On
+     * MariaDB/MySQL the placeholder is bare and the value is rejected by validation (400); on PostgreSQL the
+     * placeholder is quoted, so the value is bound and the database rejects it as a non-numeric office id (403).
+     */
+    @Test
+    void uc10_testParameterLookupInjectionIsRejected() {
+        Map<String, String> queryParams = new HashMap<>();
+        queryParams.put("parameterType", "true");
+        queryParams.put("R_officeId", "0) union all (select username, password from m_appuser");
+
+        Response response = given().spec(requestSpec)
+                .get("/fineract-provider/api/v1/runreports/loanOfficerIdSelectAll?genericResultSet=false&" + toQueryString(queryParams));
+
+        String body = response.asString();
+        assertTrue(response.statusCode() == 400 || response.statusCode() == 403, body);
+        assertTrue(body.contains(
+                response.statusCode() == 400 ? "validation.msg.report.parameter.invalid" : "error.msg.report.unknown.data.integrity.issue"),
+                body);
+        assertFalse(body.contains("mifos"), body);
+    }
+
     private String toQueryString(Map<String, String> params) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> entry : params.entrySet()) {

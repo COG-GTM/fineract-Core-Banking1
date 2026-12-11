@@ -138,7 +138,7 @@ public class RunreportsApiResource {
 
         final boolean parameterTypeValue = ApiParameterHelper.parameterType(queryParams);
 
-        checkUserPermissionForReport(reportName, parameterTypeValue);
+        checkUserPermissionForReport(reportName, parameterTypeValue, isSelfServiceUserReport);
 
         // Pass through isSelfServiceUserReport so that ReportingProcessService implementations can use it
         queryParams.putSingle(IS_SELF_SERVICE_USER_REPORT_PARAMETER, Boolean.toString(isSelfServiceUserReport));
@@ -152,14 +152,28 @@ public class RunreportsApiResource {
         return reportingProcessService.processRequest(reportName, queryParams);
     }
 
-    private void checkUserPermissionForReport(final String reportName, final boolean parameterType) {
-        // Anyone can run a 'report' that is simply getting possible parameter
-        // (dropdown listbox) values.
+    private void checkUserPermissionForReport(final String reportName, final boolean parameterType, final boolean isSelfServiceUserReport) {
+        final AppUser currentUser = this.context.authenticatedUser();
         if (!parameterType) {
-            final AppUser currentUser = this.context.authenticatedUser();
             if (currentUser.hasNotPermissionForReport(reportName)) {
                 throw new NoAuthorizationException("Not authorised to run report: " + reportName);
             }
+            return;
         }
+
+        // A parameter (dropdown listbox) lookup runs the parameter's stored SQL, so it requires permission to run a
+        // report that uses the parameter. The 'special' report/parameter listings only return report metadata
+        // filtered by the current user's report permissions and self-service mode, so anyone may run them.
+        final boolean selfService = isSelfServiceUserReport || currentUser.isSelfServiceUser();
+        if (readExtraDataAndReportingService.isSpecialParameter(reportName)
+                || (!selfService && !currentUser.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", "REPORTING_SUPER_USER"))) {
+            return;
+        }
+        for (final String linkedReportName : readExtraDataAndReportingService.retrieveReportNamesUsingParameter(reportName, selfService)) {
+            if (!currentUser.hasNotPermissionForReport(linkedReportName)) {
+                return;
+            }
+        }
+        throw new NoAuthorizationException("Not authorised to run report parameter: " + reportName);
     }
 }

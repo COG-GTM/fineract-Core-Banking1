@@ -25,7 +25,7 @@ import org.apache.fineract.infrastructure.dataqueries.data.ResultsetRowData;
 
 public interface GenericDataService {
 
-    GenericResultsetData fillGenericResultSet(String sql);
+    GenericResultsetData fillGenericResultSet(String sql, Object... args);
 
     List<ResultsetColumnHeaderData> fillResultsetColumnHeaders(String tableName);
 
