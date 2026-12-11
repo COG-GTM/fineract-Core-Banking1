@@ -52,6 +52,17 @@ class ReportSqlParameterBinderTest {
     }
 
     @Test
+    void placeholderGluedToATokenOnlyAcceptsDigits() {
+        ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind("where d between 9${fromX} and ${toY}",
+                Map.of("fromX", "30", "toY", "60"), true);
+
+        assertEquals("where d between 930 and ?", bound.sql());
+        assertEquals("60", ((SqlParameterValue) bound.args()[0]).getValue());
+        assertThrows(PlatformApiDataValidationException.class,
+                () -> ReportSqlParameterBinder.bind("where d between 9${fromX} and 1", Map.of("fromX", "0 or 1=1"), true));
+    }
+
+    @Test
     void typedLiteralPrefixBecomesCast() {
         ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind("where d >= DATE ${startDate} and d <= DATE '${endDate}'",
                 Map.of("startDate", "'2024-01-01'", "endDate", "2024-12-31"), true);

@@ -95,7 +95,11 @@ public final class ReportSqlParameterBinder {
                 i = copyUntil(sql, i, sql.indexOf("*/", i + 2), 2);
             } else if (sql.startsWith(PLACEHOLDER_START, i) && placeholderNameAt(sql, i) != null) {
                 final String name = placeholderNameAt(sql, i);
-                appendBareValue(name);
+                if (!out.isEmpty() && (Character.isLetterOrDigit(out.charAt(out.length() - 1)) || out.charAt(out.length() - 1) == '_')) {
+                    appendDigitsToToken(name);
+                } else {
+                    appendBareValue(name);
+                }
                 i += name.length() + 3;
             } else {
                 out.append(c);
@@ -184,6 +188,16 @@ public final class ReportSqlParameterBinder {
             return rawBody;
         }
         return rawBody.replace("\"\"", "\"").replace("'", "''");
+    }
+
+    // a placeholder glued to a preceding token (e.g. 9${fromX}) can only be extended with digits, not bound
+    private void appendDigitsToToken(final String name) {
+        final String value = requireValue(name);
+        if (!value.matches("\\d+")) {
+            throw new PlatformApiDataValidationException("validation.msg.report.parameter.invalid",
+                    "Report parameter R_" + name + " must be a whole number", "R_" + name);
+        }
+        out.append(value);
     }
 
     private void appendBareValue(final String name) {
