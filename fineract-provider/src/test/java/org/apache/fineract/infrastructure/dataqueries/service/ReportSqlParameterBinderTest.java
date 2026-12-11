@@ -63,6 +63,16 @@ class ReportSqlParameterBinderTest {
     }
 
     @Test
+    void hyphenatedPlaceholderNamesAndPaddedValuesAreBound() {
+        ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind(
+                "where b = '${branch-code}' and (-1 = ${officer} or o = ${officer})", Map.of("branch-code", "B1", "officer", " -1 "),
+                false);
+
+        assertEquals("where b = ? and (-1 = ? or o = ?)", bound.sql());
+        assertArrayEquals(new Object[] { "B1", "-1", "-1" }, bound.args());
+    }
+
+    @Test
     void typedLiteralPrefixBecomesCast() {
         ReportSqlParameterBinder.BoundSql bound = ReportSqlParameterBinder.bind("where d >= DATE ${startDate} and d <= DATE '${endDate}'",
                 Map.of("startDate", "'2024-01-01'", "endDate", "2024-12-31"), true);

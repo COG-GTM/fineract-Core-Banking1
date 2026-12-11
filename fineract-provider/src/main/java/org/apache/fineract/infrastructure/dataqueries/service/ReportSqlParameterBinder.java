@@ -44,7 +44,7 @@ import org.springframework.jdbc.core.SqlParameterValue;
 public final class ReportSqlParameterBinder {
 
     private static final String PLACEHOLDER_START = "${";
-    private static final Pattern PLACEHOLDER_NAME = Pattern.compile("[A-Za-z0-9_]+");
+    private static final Pattern PLACEHOLDER_NAME = Pattern.compile("[A-Za-z0-9_.-]+");
     private static final String NUMBER = "-?\\d+(?:\\.\\d+)?";
     private static final String QUOTED = "'(?:[^']|'')*'";
     private static final Pattern BARE_VALUE = Pattern.compile(
@@ -201,7 +201,7 @@ public final class ReportSqlParameterBinder {
     }
 
     private void appendBareValue(final String name) {
-        final String value = requireValue(name);
+        final String value = requireValue(name).trim();
         if (!BARE_VALUE.matcher(value).matches()) {
             throw new PlatformApiDataValidationException("validation.msg.report.parameter.invalid",
                     "Report parameter R_" + name + " must be a number, a date or a list of quoted values", "R_" + name);
