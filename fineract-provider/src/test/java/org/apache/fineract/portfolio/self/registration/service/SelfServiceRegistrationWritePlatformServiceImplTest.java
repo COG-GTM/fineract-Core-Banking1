@@ -159,4 +159,27 @@ class SelfServiceRegistrationWritePlatformServiceImplTest {
 
         verifyNoInteractions(userDomainService);
     }
+
+    @Test
+    void createRegistrationRequestAcceptsStoredEmailWithSurroundingSpaces() {
+        givenRegistrationForExistingClient();
+        when(client.emailAddress()).thenReturn(" " + STORED_EMAIL + " ");
+
+        SelfServiceRegistration registration = service.createRegistrationRequest(emailRegistrationRequest(STORED_EMAIL));
+
+        assertEquals(STORED_EMAIL, registration.getEmail());
+    }
+
+    @Test
+    void createUserRejectsPendingRequestWithEmailDifferingOnlyInCase() {
+        SelfServiceRegistration registration = SelfServiceRegistration.instance(client, ACCOUNT_NUMBER, "Jane", "Doe", null,
+                "Client@example.com", "1234", "jdoe", "Password123!");
+        when(selfServiceRegistrationRepository.getRequestByIdAndAuthenticationToken(1L, "1234")).thenReturn(registration);
+        when(client.emailAddress()).thenReturn(STORED_EMAIL);
+
+        assertThrows(SelfServiceRegistrationNotFoundException.class,
+                () -> service.createUser("{\"requestId\":1,\"authenticationToken\":\"1234\"}"));
+
+        verifyNoInteractions(userDomainService);
+    }
 }

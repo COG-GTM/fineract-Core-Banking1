@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.fineract.infrastructure.campaigns.sms.data.SmsProviderData;
 import org.apache.fineract.infrastructure.campaigns.sms.domain.SmsCampaign;
@@ -142,10 +143,11 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
 
         Client client = this.clientRepository.getClientByAccountNumber(accountNumber);
         if (isEmailAuthenticationMode) {
-            if (client.emailAddress() == null || !client.emailAddress().equalsIgnoreCase(email.trim())) {
+            String storedEmail = StringUtils.trim(client.emailAddress());
+            if (storedEmail == null || !storedEmail.equalsIgnoreCase(email.trim())) {
                 throw new ClientNotFoundException();
             }
-            email = client.emailAddress();
+            email = storedEmail;
         } else {
             mobileNumber = client.mobileNo();
         }
@@ -262,7 +264,7 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
             String storedContact = isEmailAuthenticationMode ? client.emailAddress() : client.mobileNo();
             String requestedContact = isEmailAuthenticationMode ? selfServiceRegistration.getEmail()
                     : selfServiceRegistration.getMobileNumber();
-            if (storedContact == null || !storedContact.equalsIgnoreCase(requestedContact)) {
+            if (storedContact == null || !StringUtils.trim(storedContact).equals(StringUtils.trim(requestedContact))) {
                 throw new SelfServiceRegistrationNotFoundException(id, authenticationToken);
             }
             final boolean passwordNeverExpire = true;
