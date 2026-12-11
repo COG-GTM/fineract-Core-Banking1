@@ -515,9 +515,9 @@ public class SqlInjectionReportingServiceIntegrationTest extends BaseLoanIntegra
 
         String body = response.asString();
         assertTrue(response.statusCode() == 400 || response.statusCode() == 403, body);
-        if (response.statusCode() == 400) {
-            assertTrue(body.contains("validation.msg.report.parameter.invalid"), body);
-        }
+        assertTrue(body.contains(
+                response.statusCode() == 400 ? "validation.msg.report.parameter.invalid" : "error.msg.report.unknown.data.integrity.issue"),
+                body);
         assertFalse(body.contains("mifos"), body);
     }
 
