@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.fineract.infrastructure.campaigns.sms.data.SmsProviderData;
 import org.apache.fineract.infrastructure.campaigns.sms.domain.SmsCampaign;
@@ -140,8 +141,18 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
 
         throwExceptionIfValidationError(dataValidationErrors, accountNumber, firstName, lastName, mobileNumber, isEmailAuthenticationMode);
 
-        String authenticationToken = randomAuthorizationTokenGeneration();
         Client client = this.clientRepository.getClientByAccountNumber(accountNumber);
+        if (isEmailAuthenticationMode) {
+            String storedEmail = StringUtils.trim(client.emailAddress());
+            if (storedEmail == null || !storedEmail.equalsIgnoreCase(email.trim())) {
+                throw new ClientNotFoundException();
+            }
+            email = storedEmail;
+        } else {
+            mobileNumber = client.mobileNo();
+        }
+
+        String authenticationToken = randomAuthorizationTokenGeneration();
         SelfServiceRegistration selfServiceRegistration = SelfServiceRegistration.instance(client, accountNumber, firstName, lastName,
                 mobileNumber, email, authenticationToken, username, password);
         this.selfServiceRegistrationRepository.saveAndFlush(selfServiceRegistration);
@@ -249,6 +260,13 @@ public class SelfServiceRegistrationWritePlatformServiceImpl implements SelfServ
             }
             username = selfServiceRegistration.getUsername();
             Client client = selfServiceRegistration.getClient();
+            boolean isEmailAuthenticationMode = selfServiceRegistration.getMobileNumber() == null;
+            String storedContact = isEmailAuthenticationMode ? client.emailAddress() : client.mobileNo();
+            String requestedContact = isEmailAuthenticationMode ? selfServiceRegistration.getEmail()
+                    : selfServiceRegistration.getMobileNumber();
+            if (storedContact == null || !StringUtils.trim(storedContact).equals(StringUtils.trim(requestedContact))) {
+                throw new SelfServiceRegistrationNotFoundException(id, authenticationToken);
+            }
             final boolean passwordNeverExpire = true;
             final boolean isSelfServiceUser = true;
             final Collection<SimpleGrantedAuthority> authorities = new ArrayList<>();
